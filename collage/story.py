@@ -23,6 +23,8 @@ class Clip:
     audio_mute: bool = False
     audio_segments: list | None = None
     scene_idx: int = -1
+    want: float | None = None   # duración "natural" antes de ajustarla al ritmo
+    flash: bool = False         # flash blanco al empezar (golpe fuerte)
 
     @property
     def duration(self) -> float:
@@ -34,7 +36,8 @@ class Clip:
                 "chapter": self.chapter, "chapter_title": self.chapter_title, "link": self.link,
                 "segments": self.scene.segments, "face": self.scene.face,
                 "audio_video": self.audio_video, "audio_start": self.audio_start,
-                "audio_mute": self.audio_mute, "audio_segments": self.audio_segments}
+                "audio_mute": self.audio_mute, "audio_segments": self.audio_segments,
+                "want": self.want, "flash": self.flash}
 
     def subtitle_words(self) -> list:
         """Palabras (inicio, fin, texto) dentro del clip, con tiempos relativos al clip."""

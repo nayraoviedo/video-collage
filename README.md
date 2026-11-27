@@ -1,4 +1,4 @@
-# Video Collage 🎬  v2.1
+# Video Collage 🎬  v2.2
 
 Sube varios videos y la app encuentra las **escenas que se parecen entre sí** (por imagen
 y por **lo que se dice**) y las une en una **historia** en un solo MP4.
@@ -79,6 +79,26 @@ música) · 🗣 = persona hablando a cámara.
 - En la vista previa las tomas 🎙 se ven sin sonido; la voz en off aparece en el video
   exportado.
 
+## Cortes al ritmo de la música (fanmades)
+
+En **Música y ritmo** elige la canción y deja marcado **Cortar al ritmo de la música**:
+
+- La app detecta el **tempo (BPM)** y cada **golpe** de la canción, y ajusta la duración
+  de cada clip para que **todos los cambios de imagen caigan justo en un beat**.
+- **Cambiar de clip:**
+  - *Automático (según la energía)*: en las partes intensas cortes rápidos (1–2 golpes),
+    en las tranquilas planos largos (4–8 golpes). Es lo que más se parece a un edit hecho a mano.
+  - *Cada golpe / cada 2 / cada 4 (un compás) / cada 8*: ritmo fijo.
+- Los cortes de 4 y 8 golpes caen en el **"1" del compás** (el golpe fuerte).
+- **Flash blanco en los golpes fuertes:** el clásico destello de los edits, solo en las
+  partes intensas para que no canse.
+- Si reordenas o quitas clips, todo se **vuelve a ajustar al ritmo** solo.
+- **⚡ Vista previa rápida (con música):** genera en segundos un video pequeño para
+  revisar la sincronía y los colores antes de exportar en alta calidad.
+
+Con el ritmo activado no se usan fundidos (los cortes secos marcan mejor el beat).
+Si la canción es más corta que el video, se repite y los cortes siguen al ritmo.
+
 ## Colores parejos y estilos (ideal para fanmades)
 
 En **3 · Exportar → Igualar colores** (funciona en cualquier modo):
@@ -125,6 +145,7 @@ mismo sistema donde se usará.
 python -m collage.cli a.mp4 b.mp4 -o historia.mp4 --duracion 90 --transcribir
 python -m collage.cli ana.mp4 luis.mp4 --narrador ana.mp4 --transcribir \
        --musica cancion.mp3 --subtitulos quemados --resolucion "1080x1920 (vertical / reels)"
+python -m collage.cli *.mp4 --musica cancion.mp3 --al-ritmo --flash --estilo "Cine (azul y naranja)"
 python -m collage.cli --help
 ```
 
@@ -149,6 +170,7 @@ collage/features.py    huella visual / IA (CLIP)
 collage/story.py       selección, orden y capítulos
 collage/onecreator.py  modo "una sola persona": narrador y voz en off
 collage/color.py       igualar colores (LUT 3D) y estilos
+collage/beats.py       tempo, golpes y cortes al ritmo
 collage/render.py      exportación con ffmpeg
 collage/gui.py         interfaz (PySide6)
 collage/cli.py         línea de comandos

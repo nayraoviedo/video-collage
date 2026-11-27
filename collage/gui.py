@@ -7,7 +7,7 @@ import traceback
 
 import cv2
 import numpy as np
-from PySide6.QtCore import QObject, QSize, Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QImage, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
 
 import json
 
-from . import __version__, color, features, transcribe
+from . import __version__, beats, color, features, transcribe
 from .pipeline import AnalysisOptions, analyze, make_story
 from .render import RESOLUTIONS, render
 from .scenes import fmt_time
@@ -245,9 +245,6 @@ class MainWindow(QMainWindow):
         fo.addRow("Resolución", self.res)
         fo.addRow("", self.fill)
         fo.addRow("Fundido entre clips", self.fade)
-        fo.addRow("Música de fondo", mrow)
-        fo.addRow("Volumen de las voces", self.ovol)
-        fo.addRow("", self.duck)
         fo.addRow("", self.norm)
         fo.addRow("Subtítulos", self.subs)
 
@@ -257,9 +254,31 @@ class MainWindow(QMainWindow):
         self.b_remix = QPushButton("🔀  Otra versión (sin volver a analizar)")
         self.b_remix.clicked.connect(self._remix)
         self._variation = 0
+        self.b_quick = QPushButton("⚡ Vista previa rápida (con música)")
+        self.b_quick.setToolTip("Genera un video pequeño en pocos segundos para revisar ritmo y colores")
+        self.b_quick.clicked.connect(self._quick_preview)
         self.b_export = QPushButton("💾  Exportar video…")
         self.b_export.setMinimumHeight(38)
         self.b_export.clicked.connect(self._export)
+
+        g_mus = QGroupBox("Música y ritmo")
+        fm = QFormLayout(g_mus)
+        self.beat_on = QCheckBox("Cortar al ritmo de la música"); self.beat_on.setChecked(True)
+        self.beat_every = QComboBox(); self.beat_every.addItems(list(beats.EVERY))
+        self.flash = QCheckBox("Flash blanco en los golpes fuertes")
+        self.bpm_label = QLabel("")
+        self.bpm_label.setStyleSheet("color: gray")
+        for w_ in (self.beat_on, self.flash):
+            w_.toggled.connect(self._beat_settings_changed)
+        self.beat_every.currentIndexChanged.connect(self._beat_settings_changed)
+        self.music.textChanged.connect(self._beat_settings_changed)
+        fm.addRow("Canción", mrow)
+        fm.addRow("", self.bpm_label)
+        fm.addRow("", self.beat_on)
+        fm.addRow("Cambiar de clip", self.beat_every)
+        fm.addRow("", self.flash)
+        fm.addRow("Volumen de las voces", self.ovol)
+        fm.addRow("", self.duck)
 
         self.b_save = QPushButton("Guardar proyecto…"); self.b_save.clicked.connect(self._save_project)
         self.b_open = QPushButton("Abrir proyecto…"); self.b_open.clicked.connect(self._open_project)
@@ -271,9 +290,11 @@ class MainWindow(QMainWindow):
         ll.addWidget(g_set)
         ll.addWidget(g_vlog)
         ll.addWidget(self.g_one)
+        ll.addWidget(g_mus)
         ll.addWidget(g_out)
         ll.addWidget(self.b_analyze)
         ll.addWidget(self.b_remix)
+        ll.addWidget(self.b_quick)
         ll.addWidget(self.b_export)
         ll.addLayout(prow)
         from PySide6.QtWidgets import QScrollArea
@@ -292,7 +313,7 @@ class MainWindow(QMainWindow):
         self.board.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.board.setWordWrap(True)
         self.board.itemDoubleClicked.connect(self._preview_item)
-        self.board.model().rowsMoved.connect(self._update_summary)
+        self.board.model().rowsMoved.connect(lambda *a: QTimer.singleShot(0, self._refit_board))
         QShortcut(QKeySequence.Delete, self.board, activated=self._remove_clips)
         self.summary = QLabel("Agrega videos y pulsa «Analizar».")
         hint = QLabel("Arrastra para reordenar · Supr para quitar · doble clic para ver")
@@ -345,6 +366,12 @@ class MainWindow(QMainWindow):
         self.b_analyze.setEnabled(not busy and self.videos.count() > 0)
         self.b_remix.setEnabled(not busy and self.scenes is not None)
         self.b_export.setEnabled(not busy and self.board.count() > 0)
+        if hasattr(self, "b_quick"):
+            self.b_quick.setEnabled(not busy and self.board.count() > 0)
+            has_m = bool(self.music.text().strip())
+            self.beat_on.setEnabled(has_m)
+            self.beat_every.setEnabled(has_m and self.beat_on.isChecked())
+            self.flash.setEnabled(has_m and self.beat_on.isChecked())
         tr = self.do_tr.isChecked()
         self.theme.setEnabled(self.mode.currentData() == "semantico" or tr)
         self.wmodel.setEnabled(tr); self.wlang.setEnabled(tr); self.topic.setEnabled(tr)
@@ -515,6 +542,7 @@ class MainWindow(QMainWindow):
         except Exception as e:
             self._failed(f"{e}\n\n{traceback.format_exc()}")
             return
+        clips = self._beat_fit(clips)
         self._fill_board(clips)
         self._log(f"Historia armada: {len(clips)} clips.")
 
@@ -560,8 +588,96 @@ class MainWindow(QMainWindow):
     def _remove_clips(self):
         for it in self.board.selectedItems():
             self.board.takeItem(self.board.row(it))
+        self._refit_board()
         self._update_summary()
         self._update_buttons()
+
+    # ---------------------------------------------------------------- ritmo
+    def _beat_active(self) -> bool:
+        return self.beat_on.isChecked() and bool(self.music.text().strip())
+
+    def _beat_info(self):
+        music = self.music.text().strip()
+        if not music or not os.path.exists(music):
+            return None
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            info = beats.analyze_music(music)
+            self.bpm_label.setText(f"{info.bpm:.0f} BPM · {len(info.beats)} golpes · {info.duration:.0f} s")
+            return info
+        except Exception as e:
+            self.bpm_label.setText(f"No se pudo analizar la música: {e}")
+            return None
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def _beat_fit(self, clips):
+        if not self._beat_active():
+            for c in clips:  # volver a la duración natural
+                if c.want is not None and abs(c.duration - c.want) > 1e-3:
+                    mid = (c.start + c.end) / 2
+                    a = min(max(c.scene.start, mid - c.want / 2), max(c.scene.start, c.scene.end - c.want))
+                    c.start, c.end = a, min(c.scene.end, a + c.want)
+                c.flash = False
+            return clips
+        info = self._beat_info()
+        if info is None:
+            return clips
+        every = beats.EVERY[self.beat_every.currentText()]
+        fitted = beats.fit_clips(clips, info, every=every, flash=self.flash.isChecked())
+        if len(fitted) < len(clips):
+            self._log(f"Al ritmo: se quitaron {len(clips) - len(fitted)} clips demasiado cortos para un golpe.")
+        return fitted
+
+    def _refit_board(self):
+        if self.board.count() == 0:
+            return
+        sel = self.board.currentRow()
+        clips = self._beat_fit(self._clips())
+        self._fill_board(clips)
+        if 0 <= sel < self.board.count():
+            self.board.setCurrentRow(sel)
+
+    def _beat_settings_changed(self, *a):
+        self._update_buttons()
+        if self._busy():
+            return
+        if self.music.text().strip():
+            self._beat_info()
+        else:
+            self.bpm_label.setText("")
+        if self.board.count():
+            self._refit_board()
+
+    def _render_kwargs(self):
+        music = self.music.text().strip() or None
+        narr = getattr(self, "_narr_set", None)
+        return dict(fade=0.0 if self._beat_active() else self.fade.value(), fill=self.fill.isChecked(),
+                    music=music, original_volume=(self.ovol.value() / 100) if music else 1.0,
+                    normalize=self.norm.isChecked(), duck=self.duck.isChecked(),
+                    subtitles=self.subs.currentData(), clean_audio=bool(narr) and self.clean.isChecked(),
+                    **self._color_settings())
+
+    def _quick_preview(self):
+        self._refit_board()
+        clips = self._clips()
+        import tempfile
+        out = os.path.join(tempfile.gettempdir(), "videocollage_vista_previa.mp4")
+        W, H = RESOLUTIONS[self.res.currentText()]
+        k = 360 / min(W, H)
+        size = (int(W * k) // 2 * 2, int(H * k) // 2 * 2)
+        kw = self._render_kwargs()
+        kw["subtitles"] = "quemados" if kw["subtitles"] == "quemados" else "no"
+
+        def job(log, progress):
+            log("Generando vista previa rápida…")
+            return render(clips, out, size=size, quick=True, log=log, progress=progress, **kw)
+
+        def done(path):
+            self._log("Vista previa lista.")
+            QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+
+        self._run(job, done)
 
     def _export(self):
         clips = self._clips()
@@ -570,19 +686,13 @@ class MainWindow(QMainWindow):
             return
         if not out.lower().endswith(".mp4"):
             out += ".mp4"
-        music = self.music.text().strip() or None
-        narr = getattr(self, "_narr_set", None)
-        cs = self._color_settings()
+        self._refit_board()
+        clips = self._clips()
+        kw = self._render_kwargs()
 
         def job(log, progress):
             log(f"Exportando {len(clips)} clips…")
-            return render(clips, out, size=RESOLUTIONS[self.res.currentText()], fade=self.fade.value(),
-                          fill=self.fill.isChecked(), music=music,
-                          original_volume=(self.ovol.value() / 100) if music else 1.0,
-                          normalize=self.norm.isChecked(), duck=self.duck.isChecked(),
-                          subtitles=self.subs.currentData(),
-                          **cs,
-                          clean_audio=bool(narr) and self.clean.isChecked(), log=log, progress=progress)
+            return render(clips, out, size=RESOLUTIONS[self.res.currentText()], log=log, progress=progress, **kw)
 
         def done(path):
             self._log(f"Listo: {path}")
@@ -601,6 +711,7 @@ class MainWindow(QMainWindow):
             out += ".vcollage"
         narr = getattr(self, "_narr_set", None)
         data = {"version": 1, "videos": self.videos.paths(), "narradores": sorted(narr) if narr else [],
+                "musica": self.music.text().strip(),
                 "clips": [c.to_dict() for c in self._clips()]}
         with open(out, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=1)
@@ -621,6 +732,10 @@ class MainWindow(QMainWindow):
         self.videos.add_paths(data.get("videos", []))
         self.scenes = None
         self._narr_set = set(data.get("narradores", [])) or None
+        if data.get("musica"):
+            self.music.blockSignals(True)
+            self.music.setText(data["musica"])
+            self.music.blockSignals(False)
         self._fill_board(clips)
         missing = {c["video"] for c in data["clips"]} - {c.scene.video for c in clips}
         self._log(f"Proyecto abierto: {len(clips)} clips." +
@@ -706,6 +821,7 @@ def load_clips(items: list[dict]) -> list[Clip]:
         c = Clip(sc, d["start"], d["end"], d["chapter"], d.get("link", 0.0), d.get("chapter_title", ""))
         c.audio_video, c.audio_start = d.get("audio_video"), d.get("audio_start")
         c.audio_mute, c.audio_segments = d.get("audio_mute", False), d.get("audio_segments")
+        c.want, c.flash = d.get("want"), d.get("flash", False)
         out.append(c)
     return out
 

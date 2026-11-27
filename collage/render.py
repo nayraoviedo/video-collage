@@ -108,6 +108,7 @@ def render(
     color_strength: float = 0.85,
     style: str = "Ninguno",
     clean_audio: bool = False,
+    quick: bool = False,
     log=None,
     progress=None,
 ) -> str:
@@ -120,6 +121,7 @@ def render(
     color_ref:  videos de referencia para color_mode="video".
     style:      estilo de color común (ver color.STYLES).
     clean_audio: quita graves y ruido de fondo para que todas las grabaciones suenen parecido.
+    quick:      calidad baja y muy rápido (para vista previa).
     """
     if not clips:
         raise ValueError("No hay clips para exportar")
@@ -138,8 +140,13 @@ def render(
         luts = color.plan(clips, color_mode, color_ref, color_strength, tmp)
         final_pass = bool(music) or burn
         steps = len(clips) + 1 + (1 if final_pass else 0)
+        cum_t, cum_f = 0.0, 0
         for i, c in enumerate(clips):
-            L = c.end - c.start
+            # Duración en fotogramas exactos, sin acumular error (importante al cortar al ritmo)
+            cum_t += c.end - c.start
+            end_f = int(round(cum_t * fps))
+            L = max(1, end_f - cum_f) / fps
+            cum_f = end_f
             f = min(fade, L / 3)
             vf = f"{fit},setsar=1,fps={fps},format=yuv420p"
             cf = color.video_filter(luts.get(i), style)
@@ -153,8 +160,12 @@ def render(
                 af += ",highpass=f=80,afftdn=nf=-25"
             if normalize and real_audio:
                 af += ",loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100"
+            if getattr(c, "flash", False):
+                vf += f",fade=t=in:st=0:d={min(0.18, L / 3):.3f}:color=white"
+            elif f > 0:
+                vf += f",fade=t=in:st=0:d={f:.3f}"
             if f > 0:
-                vf += f",fade=t=in:st=0:d={f:.3f},fade=t=out:st={L - f:.3f}:d={f:.3f}"
+                vf += f",fade=t=out:st={L - f:.3f}:d={f:.3f}"
                 af += f",afade=t=in:st=0:d={min(f, 0.08):.3f},afade=t=out:st={L - min(f, 0.12):.3f}:d={min(f, 0.12):.3f}"
             part = os.path.join(tmp, f"p{i:04d}.mp4")
             args = [ff, "-y", "-hide_banner", "-loglevel", "error",
@@ -168,7 +179,7 @@ def render(
                 args += ["-f", "lavfi", "-t", f"{L:.3f}", "-i", "anullsrc=r=44100:cl=stereo"]
                 amap = "1:a:0"
             args += ["-map", "0:v:0", "-map", amap, "-vf", vf, "-af", af,
-                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                     "-c:v", "libx264", "-preset", ("ultrafast" if quick else "veryfast"), "-crf", ("30" if quick else "20"),
                      "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
                      "-t", f"{L:.3f}", "-video_track_timescale", "90000", part]
             _run(args, cwd=tmp)
@@ -215,7 +226,7 @@ def render(
             if fc:
                 args += ["-filter_complex", ";".join(fc)]
             args += ["-map", vmap, "-map", amap]
-            args += (["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"] if burn else ["-c:v", "copy"])
+            args += (["-c:v", "libx264", "-preset", ("ultrafast" if quick else "veryfast"), "-crf", ("30" if quick else "20")] if burn else ["-c:v", "copy"])
             args += ["-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", out_path]
             try:
                 _run(args, cwd=tmp)

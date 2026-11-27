@@ -39,6 +39,11 @@ def main(argv=None):
                    help="video de la persona que narra (o 'auto'); activa el modo un solo creador")
     o.add_argument("--apoyo", type=float, default=0.45, help="fracción de tomas de los otros vlogs (0-1)")
     o.add_argument("--sin-voz-en-off", action="store_true")
+    r = ap.add_argument_group("ritmo (necesita --musica)")
+    r.add_argument("--al-ritmo", action="store_true", help="cortar los clips al ritmo de la música")
+    r.add_argument("--cada", type=int, default=0, choices=[0, 1, 2, 4, 8],
+                   help="cortar cada N golpes (0 = automático según la energía)")
+    r.add_argument("--flash", action="store_true", help="flash blanco en los golpes fuertes")
     c = ap.add_argument_group("color")
     c.add_argument("--color", choices=["no", "promedio", "clips", "video"], default="promedio",
                    help="igualar colores: no, promedio (punto medio), clips (clip por clip), video (igual a --color-ref)")
@@ -69,12 +74,19 @@ def main(argv=None):
                        chapters=a.capitulos,
                        clip_len=a.clip, mix=a.mezcla, topic_weight=a.por_tema if a.transcribir else 0.0,
                        rhythm=a.ritmo, respect_speech=not a.cortar_frases)
+    if a.al_ritmo:
+        if not a.musica:
+            ap.error("--al-ritmo necesita --musica")
+        from .beats import analyze_music, fit_clips
+        info = analyze_music(a.musica, log=print)
+        clips = fit_clips(clips, info, every=a.cada, flash=a.flash)
     print(f"Historia: {len(clips)} clips, {sum(c.duration for c in clips):.1f} s")
     for i, c in enumerate(clips):
         t = f" «{c.scene.text[:60]}»" if c.scene.text else ""
         print(f"  {i + 1:3d}. [cap {c.chapter + 1} {c.chapter_title}] {c.scene.video_name}  {c.start:7.2f}s  "
               f"({c.duration:.1f}s)  similitud {c.link:.2f}{t}")
     render(clips, a.salida, size=RESOLUTIONS[a.resolucion], fill=not a.barras, music=a.musica,
+           fade=0.0 if a.al_ritmo else 0.25,
            normalize=not a.sin_normalizar, duck=not a.sin_duck, subtitles=a.subtitulos, log=print,
            color_mode=a.color, color_strength=a.intensidad, style=a.estilo,
            color_ref={os.path.abspath(a.color_ref)} if a.color_ref else (narr or {os.path.abspath(a.videos[0])}),
