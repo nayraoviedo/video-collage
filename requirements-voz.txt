@@ -1,0 +1,4 @@
+# Opcional (recomendado para vlogs): transcribe lo que dicen con Whisper.
+# Permite agrupar escenas por tema hablado, nombrar capítulos y generar subtítulos.
+# Funciona sin internet una vez descargado el modelo (la primera vez baja 150 MB - 3 GB según el modelo).
+faster-whisper>=1.0

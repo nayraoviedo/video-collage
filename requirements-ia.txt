@@ -1,0 +1,6 @@
+# Opcional: modo "Semántico con IA" (compara escenas por lo que se ve: personas, playa, perros...)
+# Descarga ~600 MB de modelo la primera vez que se usa.
+torch
+open_clip_torch
+# Opcional: entiende sinónimos al agrupar por tema hablado ("comida" ~ "almuerzo")
+sentence-transformers
