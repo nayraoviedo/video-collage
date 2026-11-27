@@ -14,12 +14,18 @@ Funciona en **Windows** y **Linux**.
 **Windows:** instala [Python 3.10 o superior](https://www.python.org/downloads/)
 (marca *"Add Python to PATH"*) y haz doble clic en `iniciar_windows.bat`.
 
-**Linux:**
+**Linux (Linux Mint, Ubuntu, Debian…):** descomprime la carpeta, ábrela, haz clic
+derecho → *Abrir en una terminal* y escribe:
 
 ```bash
-chmod +x iniciar_linux.sh
+chmod +x *.sh
 ./iniciar_linux.sh
 ```
+
+- La primera vez revisa el sistema y, si faltan, ofrece instalar `python3-venv` y
+  `libxcb-cursor0` (Mint y Ubuntu no los traen de fábrica). Te pedirá tu contraseña.
+- Requiere **Linux Mint 21 o más nuevo** (o Ubuntu 22.04+), por la versión de Python.
+- Para tenerla en el **menú de aplicaciones**: `./crear_acceso_directo_linux.sh`
 
 La primera vez tarda unos minutos: instala la app y la transcripción de voz (Whisper).
 
