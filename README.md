@@ -182,3 +182,8 @@ collage/gui.py         interfaz (PySide6)
 collage/cli.py         línea de comandos
 collage/modelos/       detector de caras de OpenCV (licencia BSD)
 ```
+
+## Para desarrolladores
+
+La memoria técnica del proyecto (arquitectura, decisiones, trampas conocidas y pruebas) está en
+[`AGENTS.md`](AGENTS.md). Prueba automática: `python tests/prueba_completa.py`.

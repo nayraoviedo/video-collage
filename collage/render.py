@@ -148,14 +148,20 @@ def render(
             L = max(1, end_f - cum_f) / fps
             cum_f = end_f
             f = min(fade, L / 3)
-            vf = f"{fit},setsar=1,fps={fps},format=yuv420p"
+            n_frames = int(round(L * fps))
+            # tpad: si al convertir de fps falta un fotograma, se repite el último;
+            # luego -frames:v deja exactamente n_frames (los cortes no se desplazan)
+            # setpts al final: fotogramas numerados desde 0 (si no, cada parte empieza en
+            # ~1 fotograma y al unirlas los cortes se desplazan)
+            vf = (f"{fit},setsar=1,fps={fps},tpad=stop_mode=clone:stop_duration=0.2,"
+                  f"setpts=N/({fps}*TB),format=yuv420p")
             cf = color.video_filter(luts.get(i), style)
             if cf:
                 vf = cf + "," + vf
             a_src = None if getattr(c, "audio_mute", False) else (getattr(c, "audio_video", None) or c.scene.video)
             a_ss = getattr(c, "audio_start", None) if getattr(c, "audio_video", None) else c.start
             real_audio = a_src is not None and has_audio(a_src)
-            af = "aresample=44100,aformat=channel_layouts=stereo"
+            af = "asetpts=PTS-STARTPTS,aresample=44100,aformat=channel_layouts=stereo"
             if clean_audio and real_audio:
                 af += ",highpass=f=80,afftdn=nf=-25"
             if normalize and real_audio:
@@ -167,9 +173,10 @@ def render(
             if f > 0:
                 vf += f",fade=t=out:st={L - f:.3f}:d={f:.3f}"
                 af += f",afade=t=in:st=0:d={min(f, 0.08):.3f},afade=t=out:st={L - min(f, 0.12):.3f}:d={min(f, 0.12):.3f}"
+            af += ",apad"  # el audio nunca queda más corto que el video (se recorta con -t)
             part = os.path.join(tmp, f"p{i:04d}.mp4")
             args = [ff, "-y", "-hide_banner", "-loglevel", "error",
-                    "-ss", f"{c.start:.3f}", "-t", f"{L:.3f}", "-i", c.scene.video]
+                    "-ss", f"{c.start:.3f}", "-t", f"{L + 0.1:.3f}", "-i", c.scene.video]
             if real_audio and a_src == c.scene.video and a_ss == c.start:
                 amap = "0:a:0"
             elif real_audio:
@@ -181,7 +188,7 @@ def render(
             args += ["-map", "0:v:0", "-map", amap, "-vf", vf, "-af", af,
                      "-c:v", "libx264", "-preset", ("ultrafast" if quick else "veryfast"), "-crf", ("30" if quick else "20"),
                      "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
-                     "-t", f"{L:.3f}", "-video_track_timescale", "90000", part]
+                     "-frames:v", str(n_frames), "-t", f"{L:.3f}", "-video_track_timescale", "90000", part]
             _run(args, cwd=tmp)
             parts.append(part)
             if progress:
